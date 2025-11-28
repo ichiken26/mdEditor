@@ -1,28 +1,26 @@
-import { readFile } from 'fs/promises'
-import { join } from 'node:path'
+import { getFile } from '../../../utils/db-helpers';
+import {
+  getUserNameParam,
+  getFilePathParam,
+  sendErrorResponse,
+  handleApiError,
+} from '../../../utils/api-helpers';
 
 export default defineEventHandler(async (event) => {
-  // URLの一部「{userName}」を取得する組み込み関数
-  const userName = getRouterParam(event, 'userName');
-  // fileNameはURLの残りの部分を取得
-  const fileName = getRouterParam(event, 'slug')?.replace(/^\//, '') || '';
+  const userName = getUserNameParam(event);
+  const filePath = getFilePathParam(event, 'slug');
 
-  if (!userName || !fileName) {
-    setResponseStatus(event, 400);
-    return { error: 'パラメータが不足しています' };
+  if (!userName || !filePath) {
+    return sendErrorResponse(event, 400, 'パラメータが不足しています');
   }
-
-  const baseURL = `${process.cwd()}/users/`;
-  // ファイルパスを組み立て
-  const filePath = join(baseURL, userName, fileName)
-  console.log(`Reading file: ${filePath}`)
 
   try {
-    const content = await readFile(filePath, 'utf-8')
-    return content
-  } catch (e) {
-    // ファイルが存在しない場合やエラー時は404
-    setResponseStatus(event, 404)
-    return { error: `File 「${filePath}」 not found` }
+    const file = await getFile(userName, filePath);
+    if (!file) {
+      return sendErrorResponse(event, 404, `File 「${filePath}」 not found`);
+    }
+    return file.content;
+  } catch (error: any) {
+    return handleApiError(event, error, 'Failed to read file');
   }
-})
+});

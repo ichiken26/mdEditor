@@ -1,5 +1,5 @@
 <script setup lang="ts">
-    import { computed } from 'vue'
+    import { computed, ref, watch } from 'vue'
     import { marked } from 'marked'
 
     const props = defineProps<{

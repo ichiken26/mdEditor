@@ -1,73 +1,147 @@
-import { ref } from 'vue';
+import { ref, onUnmounted } from 'vue';
 
-/**
- * ファイルアップロード機能を提供するComposable
- * @param uploadUrl - ファイルをアップロードするAPIのエンドポイントURL
- */
+function createFileInput(multiple: boolean = false): HTMLInputElement | null {
+  if (!process.client) {
+    return null;
+  }
+
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.multiple = multiple;
+  fileInput.webkitdirectory = false; // デフォルトはファイルのみ
+  fileInput.style.display = 'none';
+  document.body.appendChild(fileInput);
+  return fileInput;
+}
+
+function createFolderInput(): HTMLInputElement | null {
+  if (!process.client) {
+    return null;
+  }
+
+  const folderInput = document.createElement('input');
+  folderInput.type = 'file';
+  folderInput.webkitdirectory = true; // フォルダ選択を有効化
+  folderInput.multiple = true;
+  folderInput.style.display = 'none';
+  document.body.appendChild(folderInput);
+  return folderInput;
+}
+
+function resetFileInput(fileInput: HTMLInputElement | null) {
+  if (fileInput) {
+    fileInput.value = '';
+  }
+}
 
 export function useFileUpload(uploadUrl: string) {
-    const isUploading = ref(false);
-    const uploadError = ref<string | null>(null);
+  const isUploading = ref(false);
+  const uploadError = ref<string | null>(null);
+  const fileInput = createFileInput();
+  const folderInput = createFolderInput();
 
-    // ファイル洗濯時のinput要素を一度だけ作成する
-    let fileInput: HTMLInputElement | null = null;
-    if (process.client) {
-        fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.md'; // Markdownファイルのみを受け付ける
-        fileInput.style.display = 'none'; // UIに表示しない
-        document.body.appendChild(fileInput);
+  async function uploadFile(file: File, relativePath: string = '') {
+    isUploading.value = true;
+    uploadError.value = null;
 
-        // ファイルが選択されたときの処理
-        fileInput.addEventListener('change', async (event) => {
-            const target = event.target as HTMLInputElement;
-            if (target.files && target.files.length > 0) {
-                UploadFile(target.files[0]!);
-                console.log('Selected file:', target.files[0]?.name);
-            }
-        });
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      if (relativePath) {
+        formData.append('relativePath', relativePath);
+      }
+
+      const { error } = await useFetch(uploadUrl, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (error.value) {
+        throw error.value;
+      }
+    } catch (error: any) {
+      uploadError.value = `failed to upload file: ${error.message}`;
+    } finally {
+      isUploading.value = false;
     }
+  }
 
-    // ファイルアップロード処理
-    async function UploadFile(file: File) {
-            isUploading.value = true;
-            uploadError.value = null;
+  async function uploadFolder(files: FileList) {
+    isUploading.value = true;
+    uploadError.value = null;
 
-            const formData = new FormData();
-            formData.append('file', file);
+    try {
+      const uploadPromises: Promise<void>[] = [];
+      
+      for (const file of Array.from(files)) {
+        // webkitRelativePathから相対パスを取得
+        // 例: "folder1/subfolder/file.md" -> "folder1/subfolder"
+        const webkitRelativePath = (file as any).webkitRelativePath || file.name;
+        const pathParts = webkitRelativePath.split('/');
+        const relativePath = pathParts.length > 1 
+          ? pathParts.slice(0, -1).join('/')
+          : '';
+        
+        uploadPromises.push(uploadFile(file, relativePath));
+      }
 
-            try {
-                // useFetchを使ってファイルをPOST
-                const {error: fetchError } = await useFetch(uploadUrl, {
-                    method: 'POST',
-                    body: formData,
-                });
-                if (fetchError.value) {
-                    throw fetchError.value;
-                }
-                console.log('uploadUrl:', uploadUrl);
-                console.log(`Fetched post api: ${file.name}`);
-            } catch (error: any) {
-                uploadError.value = `failed to upload file: ${error.message}`;
-            } finally {
-                isUploading.value = false;
-                // 同じファイルを再度選択できるように値をリセット
-                if (fileInput) {
-                    fileInput.value = '';
-                    console.log('File input reset');
-                }
-            }
-        }
-    // ボタンから呼び出すための関数
-    function openFileDialog() {
-        if (fileInput) {
-            fileInput.click();
-        }
+      await Promise.all(uploadPromises);
+    } catch (error: any) {
+      uploadError.value = `failed to upload folder: ${error.message}`;
+    } finally {
+      isUploading.value = false;
+      resetFileInput(folderInput);
     }
-    // コンポーネント側で使えるように、関数と状態を返す
-    return {
-        isUploading,
-        uploadError,
-        openFileDialog
-    };
+  }
+
+  function handleFileSelect(event: Event) {
+    const target = event.target as HTMLInputElement;
+    const file = target.files?.[0];
+    if (file) {
+      uploadFile(file);
+      resetFileInput(fileInput);
+    }
+  }
+
+  function handleFolderSelect(event: Event) {
+    const target = event.target as HTMLInputElement;
+    const files = target.files;
+    if (files && files.length > 0) {
+      uploadFolder(files);
+    }
+  }
+
+  if (fileInput) {
+    fileInput.addEventListener('change', handleFileSelect);
+  }
+
+  if (folderInput) {
+    folderInput.addEventListener('change', handleFolderSelect);
+  }
+
+  onUnmounted(() => {
+    if (fileInput) {
+      fileInput.removeEventListener('change', handleFileSelect);
+      fileInput.remove();
+    }
+    if (folderInput) {
+      folderInput.removeEventListener('change', handleFolderSelect);
+      folderInput.remove();
+    }
+  });
+
+  function openFileDialog() {
+    fileInput?.click();
+  }
+
+  function openFolderDialog() {
+    folderInput?.click();
+  }
+
+  return {
+    isUploading,
+    uploadError,
+    openFileDialog,
+    openFolderDialog,
+  };
 }

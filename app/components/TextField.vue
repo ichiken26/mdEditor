@@ -1,40 +1,42 @@
 <script setup lang="ts">
-import { text } from 'node:stream/consumers';
+import { ref, nextTick } from 'vue';
 
+const modelValue = defineModel<string>();
+const emit = defineEmits<{
+    (e: 'update:modelValue', value: string): void
+    (e: 'scroll-ratio', ratio: number): void
+}>()
 
-    const modelValue = defineModel<string>();
-    const emit = defineEmits<{
-        (e: 'update:modelValue', value: string): void
-        (e: 'scroll-ratio', ratio: number): void
-    }>()
+const textareaRef = ref<HTMLTextAreaElement | null>(null);
 
-    function onScroll(e: Event) {
-        const target = e.target as HTMLTextAreaElement;
-        const scrollHeight = target.scrollHeight - target.clientHeight;
-        const scrollTop = target.scrollTop;
-        const scrollRatio = scrollHeight ? scrollTop / scrollHeight : 0;
-        emit('scroll-ratio', scrollRatio);
-    }
+function onScroll(e: Event) {
+    const target = e.target as HTMLTextAreaElement;
+    const scrollHeight = target.scrollHeight - target.clientHeight;
+    const scrollTop = target.scrollTop;
+    const scrollRatio = scrollHeight ? scrollTop / scrollHeight : 0;
+    emit('scroll-ratio', scrollRatio);
+}
 
-    // 開業時に末尾なら自動でスクロール
-    function onInput(e: Event) {
-        emit('update:modelValue', (e.target as HTMLTextAreaElement).value);
-        nextTick(() =>{
-            const el = textareaRef.value;
-            if (!el) return;
-            const scrollHeight = el.scrollHeight - el.clientHeight;
-            if (scrollHeight - el.scrollTop < 10) {
-                el.scrollTop = el.scrollHeight; // 最後までスクロール
-            }
-        });
-    }
+// 改行時に末尾なら自動でスクロール
+function onInput(e: Event) {
+    emit('update:modelValue', (e.target as HTMLTextAreaElement).value);
+    nextTick(() =>{
+        const el = textareaRef.value;
+        if (!el) return;
+        const scrollHeight = el.scrollHeight - el.clientHeight;
+        if (scrollHeight - el.scrollTop < 10) {
+            el.scrollTop = el.scrollHeight; // 最後までスクロール
+        }
+    });
+}
 </script>
 
 <template>
     <main class="main-text-field">
         <textarea
-            v-model="modelValue"
-            @input="emit('update:modelValue', $event.target?.value ?? '')"
+            ref="textareaRef"
+            :value="modelValue"
+            @input="onInput"
             @scroll="onScroll"
             class="vs-ish-text-area"
             spellcheck="false"
